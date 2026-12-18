@@ -9,7 +9,7 @@
  * D:\stm32_code (see README.md "pin map"). Do not guess pins here.
  * ========================================================================== */
 
-#define FW_VERSION_STR          "1.0.0"
+#define FW_VERSION_STR          "1.1.0"
 
 /* ---------------- SG90 lock servo  (ref: 1216-SG90-PWM) --------------------
  * PA6 -> TIM3_CH1, 50 Hz (20 ms period). PWM2 + low polarity:
@@ -52,12 +52,33 @@
 #define APP_ENV_PERIOD_MS       3000u
 #define APP_ENV_RETRY_MS        1000u
 
-/* ---------------- password / card whitelist ------------------------------- */
+/* ---------------- password / card whitelist / names ----------------------- */
 #define APP_PWD_LEN             6
 #define APP_PWD_DEFAULT         "123456"
 #define APP_PWD_MAX_FAIL        3
 #define APP_PWD_LOCKOUT_MS      30000u
 #define APP_CARD_MAX            8
-#define APP_STORE_BASE_ADDR     96u   /* AT24C02: 40..53 touch calib, 255 24cxx check */
+#define APP_NAME_LEN            8u    /* GBK bytes: 4 Chinese chars or 8 ASCII */
+#define APP_FP_NAME_MAX         8u    /* named fingerprint templates */
+/* AT24C02 map: 40..53 touch calib (untouched), 64..244 config v2 (181 B),
+ * 255 24cxx test byte.  v1 config lived at 96 and is migrated on first boot. */
+#define APP_STORE_BASE_ADDR     64u
+
+/* ---------------- ESP8266 WiFi + Bemfa cloud, USART3 PB10/PB11 ------------
+ * Ported from D://stm32_code//1217-IOT (HARDWARE/ESP8266): PB10 = TX, PB11 = RX,
+ * 115200 8N1.  The module joins the AP below and opens a raw MQTT session to
+ * bemfa.com:9501 (client id = BEMFA_UID, no user/password).  Topics must
+ * exist in the Bemfa MQTT console: DOOR004 (door events) and TEMP004 (env).
+ * Payloads are converted from GBK to UTF-8 before publishing. */
+#define ESP8266_USART_BAUD      115200u
+#define CLOUD_WIFI_SSID         "111"
+#define CLOUD_WIFI_PASS         "12345678"
+#define BEMFA_HOST              "bemfa.com"
+#define BEMFA_PORT              9501u
+#define BEMFA_UID               "397cfad033a74b17ab01d19414de4fe8"
+#define BEMFA_TOPIC_DOOR        "DOOR004"
+#define BEMFA_TOPIC_ENV         "TEMP004"
+#define CLOUD_ENV_PERIOD_MS     10000u   /* publish temp/hum every 10 s */
+#define CLOUD_RETRY_MS          5000u    /* reconnect back-off */
 
 #endif

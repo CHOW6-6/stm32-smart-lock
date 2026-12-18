@@ -19,6 +19,11 @@ void app_event_init(void)
 
 uint8_t app_event_post(uint8_t type, uint8_t src)
 {
+    return app_event_post_id(type, src, 0u);
+}
+
+uint8_t app_event_post_id(uint8_t type, uint8_t src, uint16_t id)
+{
     uint8_t next;
     uint8_t ok = 0;
 
@@ -27,6 +32,7 @@ uint8_t app_event_post(uint8_t type, uint8_t src)
     if(next != s_tail) {
         s_q[s_head].type = type;
         s_q[s_head].src  = src;
+        s_q[s_head].id   = id;
         s_head = next;
         ok = 1;
     } else {

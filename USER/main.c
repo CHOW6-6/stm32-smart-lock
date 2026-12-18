@@ -13,7 +13,9 @@
   *    - 0.96" OLED always shows door state + ASCII hint
   *    - TTL-LCD runs scheme C (home-hub split layout): door state, DHT11
   *      temperature/humidity, LSI RTC clock, last unlock source, open button
-  *    - USART1 115200 interactive terminal (echo, card/fingerprint enrollment)
+  *    - USART1 115200 interactive terminal (Chinese multi-level menu)
+ *    - ESP8266 WiFi + Bemfa cloud (USART3 PB10/PB11): door-open events and
+ *      temperature/humidity are published by the CLOUD task
   *
   *  FreeRTOS task layout (preemptive, 1 ms tick, priorities 0..6):
   *    name   prio  stack(words)  period  owned resources / job
@@ -26,7 +28,10 @@
   *    oled    2     384          20 ms  SSD1306 OLED panel (software SPI)
   *    env     6     384          20 ms  DHT11 on PG9 (bit-banged, highest
   *                                      priority so the read is not preempted)
-  *    ctrl    1     384          10 ms  door FSM, event drain into door_fsm,
+  *    cloud   2     640          20 ms  ESP8266 WiFi + Bemfa MQTT (AT + raw
+ *                                      MQTT, may block seconds while joining
+ *                                      WiFi -> excluded from the 2 s heartbeat)
+ *    ctrl    1     384          10 ms  door FSM, event drain into door_fsm,
   *                                      LED0 lock indicator, LED1 heartbeat,
   *                                      IWDG health monitor and feed
   *    Only task_ui touches LVGL; the other tasks publish state through the
@@ -45,6 +50,7 @@
   *    OLED   -> PC11/PC8/PC6/PD7/PD6    (1204-oled_RFID)
   *    Keypad -> rows PC9/PB6/PE6/PA8, cols PC7/PG15/PA4/PB7 (1216-GPIO-keyboard)
   *    DHT11  -> PG9 single wire         (1124-DHT11)
+ *    ESP8266-> USART3 PB10/PB11 115200 (1217-IOT; Bemfa MQTT)
   *    LCD/touch, AT24C02, USART1 as in the original total-stm32 project.
   ******************************************************************************
   */
@@ -67,12 +73,14 @@
 #include "dht11.h"
 #include "beep.h"
 #include "zw101.h"
+#include "esp8266.h"
 #include "app_events.h"
 #include "app_store.h"
 #include "door_fsm.h"
 #include "app_auth.h"
 #include "app_oled.h"
 #include "app_env.h"
+#include "app_cloud.h"
 #include "app_terminal.h"
 #include "app_strings_gbk.h"
 #include "ui_lvgl.h"
@@ -95,6 +103,7 @@
 #define TASK_PRIO_AUTH          4u
 #define TASK_PRIO_TERM          3u
 #define TASK_PRIO_OLED          2u
+#define TASK_PRIO_CLOUD         2u
 #define TASK_PRIO_ENV           6u
 #define TASK_PRIO_CTRL          1u
 
@@ -105,6 +114,7 @@
 #define TASK_STACK_OLED         384u
 #define TASK_STACK_ENV          384u
 #define TASK_STACK_CTRL         384u
+#define TASK_STACK_CLOUD        640u
 
 /* Loop periods in milliseconds (the tasks yield with vTaskDelay). */
 #define TASK_PERIOD_UI_MS       10u
@@ -113,9 +123,10 @@
 #define TASK_PERIOD_OLED_MS     20u
 #define TASK_PERIOD_ENV_MS      20u
 #define TASK_PERIOD_CTRL_MS     10u
+#define TASK_PERIOD_CLOUD_MS    20u
 
 /* ---- watchdog health monitor ---------------------------------------------- */
-#define WDG_HB_TASKS            5u      /* ui, auth, term, oled, env */
+#define WDG_HB_TASKS            5u      /* ui, auth, term, oled, env (cloud excluded: WiFi join can block) */
 #define WDG_HB_TIMEOUT_MS       2000u   /* max silence of a worker task */
 
 /* ---- worker heartbeats (bumped once per loop, sampled by task_ctrl) ------- */
@@ -132,6 +143,7 @@ static void task_term(void *arg);
 static void task_oled(void *arg);
 static void task_env(void *arg);
 static void task_ctrl(void *arg);
+static void task_cloud(void *arg);
 
 static void wdg_health_check(uint32_t now_ms);
 static void task_create_failed(const char *name);
@@ -151,6 +163,10 @@ int main(void)
     printf(TXT_BOOT_TITLE "\r\n", FW_VERSION_STR);
 
     bsp_tick_init();            /* TIM7 1 ms tick (TIM6 stays LVGL tick) */
+    bsp_wdg_init();             /* ~4 s IWDG started early: a hang during boot
+                                 * resets the MCU instead of a silent black screen;
+                                 * delay_ms() feeds it until the scheduler runs,
+                                 * then task_ctrl owns the feed */
 
     LED_Init();                 /* PF9 = lock indicator, PF10 = heartbeat */
     beep_init();                /* PF8 active buzzer, idle low */
@@ -210,9 +226,11 @@ int main(void)
     ui_lvgl_init();
     printf(TXT_BOOT_UI "\r\n");
 
-    terminal_init();
+    esp8266_init();             /* USART3 PB10/PB11 115200, RX interrupt */
+    app_cloud_init();           /* Bemfa reporter state; connects in task_cloud */
+    printf(TXT_BOOT_CLOUD "\r\n");
 
-    bsp_wdg_init();             /* ~4 s IWDG; fed only by task_ctrl via wdg_health_check() */
+    terminal_init();
 
     /* Create the application tasks. If one cannot be created the heap is
      * exhausted: report it on USART1 and stop here (the running IWDG will
@@ -234,6 +252,9 @@ int main(void)
     }
     if(xTaskCreate(task_ctrl, "ctrl", TASK_STACK_CTRL, NULL, TASK_PRIO_CTRL, NULL) != pdPASS) {
         task_create_failed("ctrl");
+    }
+    if(xTaskCreate(task_cloud, "cloud", TASK_STACK_CLOUD, NULL, TASK_PRIO_CLOUD, NULL) != pdPASS) {
+        task_create_failed("cloud");
     }
 
     vTaskStartScheduler();      /* does not return while the system is healthy */
@@ -283,7 +304,7 @@ static void task_auth(void *arg)
 
 /* ---- task_term: USART1 command line ---------------------------------------
  * May block up to ~1.3 s inside the fingerprint count/delete helpers; the
- * 2.5 s watchdog window in wdg_health_check() covers that. */
+ * 2.0 s watchdog window in wdg_health_check() covers that. */
 static void task_term(void *arg)
 {
     (void)arg;
@@ -321,6 +342,20 @@ static void task_env(void *arg)
         app_env_task(now);          /* DHT11 every 3 s */
         hb_env++;
         vTaskDelay(pdMS_TO_TICKS(TASK_PERIOD_ENV_MS));
+    }
+}
+
+/* ---- task_cloud: ESP8266 WiFi + Bemfa cloud reporter ----------------------
+ * AT commands and MQTT publishes block only this task (delay_ms yields via
+ * vTaskDelay inside the driver waits).  It is intentionally NOT part of the
+ * watchdog heartbeat set: joining a WiFi AP can legitimately take up to
+ * ~12 s while the rest of the system must keep running. */
+static void task_cloud(void *arg)
+{
+    (void)arg;
+    for(;;) {
+        app_cloud_task(bsp_tick_ms());
+        vTaskDelay(pdMS_TO_TICKS(TASK_PERIOD_CLOUD_MS));
     }
 }
 

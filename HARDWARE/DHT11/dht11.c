@@ -7,7 +7,7 @@
  * response wait and the per-bit sampling keep the reference delays and the
  * reference timeout bounds exactly (4200 / 80 / 100 loop counts), so the
  * read is bounded even when the sensor is missing or the wire is stuck.
- * delay_us() busy-waits on the DWT cycle counter; delay_ms() yields with
+ * delay_us() busy-waits on TIM5 (1 MHz, 1 us per tick); delay_ms() yields with
  * vTaskDelay() once the scheduler runs (see SYSTEM\delay\delay.c). */
 
 /* PG9 as open-drain output: used to drive the start pulse low. */

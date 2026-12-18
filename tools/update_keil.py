@@ -54,7 +54,7 @@ def main():
         r"..\HARDWARE\LED;..\HARDWARE\LCD;..\HARDWARE\KEY;..\HARDWARE\IIC;..\HARDWARE\24CXX;"
         r"..\FWLIB\inc;..\HARDWARE\TOUCH;..\HARDWARE\SERVO;..\HARDWARE\KEYPAD;"
         r"..\HARDWARE\MFRC522;..\HARDWARE\OLED;..\HARDWARE\BEEP;..\HARDWARE\ZW101;"
-        r"..\HARDWARE\DHT11;..\FONT;..\IMAGE;..\LVGL;..\LVGL\src;..\FreeRTOS\include"
+        r"..\HARDWARE\DHT11;..\HARDWARE\ESP8266;..\FONT;..\IMAGE;..\LVGL;..\LVGL\src;..\FreeRTOS\include"
     )
     m = re.search(r"<IncludePath>\.\.\\CORE;[^<]*</IncludePath>", s)
     if not m:
@@ -93,10 +93,12 @@ def main():
             ("dht11.c", r"..\HARDWARE\DHT11\dht11.c"),
             ("beep.c", r"..\HARDWARE\BEEP\beep.c"),
             ("zw101.c", r"..\HARDWARE\ZW101\zw101.c"),
+            ("esp8266.c", r"..\HARDWARE\ESP8266\esp8266.c"),
         ]))
     else:
         s = add_files_to_group(s, "MODULES", [
             ("beep.c", r"..\HARDWARE\BEEP\beep.c"),
+            ("esp8266.c", r"..\HARDWARE\ESP8266\esp8266.c"),
         ])
     if "<GroupName>APP</GroupName>" not in s:
         new_groups.append(group_block("APP", [
@@ -110,10 +112,14 @@ def main():
             ("ui_lvgl.c", r"..\APP\ui_lvgl.c"),
             ("ui_font_cn.c", r"..\APP\ui_font_cn.c"),
             ("app_log.c", r"..\APP\app_log.c"),
+            ("app_cloud.c", r"..\APP\app_cloud.c"),
+            ("gbk_utf8.c", r"..\APP\gbk_utf8.c"),
         ]))
     else:
         s = add_files_to_group(s, "APP", [
             ("app_log.c", r"..\APP\app_log.c"),
+            ("app_cloud.c", r"..\APP\app_cloud.c"),
+            ("gbk_utf8.c", r"..\APP\gbk_utf8.c"),
         ])
     # FreeRTOS kernel (RVDS/ARM_CM4F port). event_groups.c / timers.c /
     # stream_buffer.c are copied to FreeRTOS\ for reference only and are NOT

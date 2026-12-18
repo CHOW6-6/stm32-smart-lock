@@ -3,6 +3,8 @@
 #include "servo.h"
 #include "bsp_tick.h"
 #include "app_strings_gbk.h"
+#include "app_cloud.h"
+#include "app_terminal.h"
 #include <stdio.h>
 #include "app_log.h"
 
@@ -21,7 +23,7 @@ void door_init(void)
     s_now = bsp_tick_ms();
 }
 
-static void door_do_open(uint8_t src)
+static void door_do_open(uint8_t src, uint16_t id)
 {
     if(s_state == DOOR_LOCKED) {
         servo_open();
@@ -30,6 +32,9 @@ static void door_do_open(uint8_t src)
         s_opened_ms = s_now;
         printf(TXT_DOOR_OPEN "\r\n", door_src_name_cn(src),
                (unsigned)(DOOR_OPEN_HOLD_MS / 1000u));
+        /* every real open (LOCKED -> OPEN) is reported to the Bemfa cloud;
+         * re-triggering while already open only restarts the hold timer */
+        app_cloud_notify_open(src, id);
     } else {
         /* already open: keep the door open for another full hold period */
         s_opened_ms = s_now;
@@ -48,12 +53,15 @@ static void door_do_close(uint8_t src)
         s_opened_ms = 0;
         printf(TXT_DOOR_CLOSE "\r\n", door_src_name_cn(src),
                (unsigned)(held / 1000u), (unsigned)((held % 1000u) / 100u));
+        /* a complete open -> (auto) close cycle ends here: show the terminal
+         * menu again so the user can pick the next action */
+        terminal_menu_refresh();
     }
 }
 
 void door_request_unlock(uint8_t src)
 {
-    door_do_open(src);
+    door_do_open(src, 0u);
 }
 
 void door_request_lock(uint8_t src)
@@ -68,7 +76,7 @@ void door_handle_event(const app_evt_t *evt)
     }
     switch(evt->type) {
     case EVT_UNLOCK_REQ:
-        door_do_open(evt->src);
+        door_do_open(evt->src, evt->id);
         break;
     case EVT_LOCK_REQ:
         door_do_close(evt->src);

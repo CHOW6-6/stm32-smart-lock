@@ -11,7 +11,10 @@ The C files are ASCII only so they stay valid in the GBK Keil project.
 Usage:  python tools/gen_assets.py
 """
 import os
-from PIL import Image, ImageDraw, ImageFont
+try:
+    from PIL import Image, ImageDraw, ImageFont
+except ImportError:  # text-only regeneration works without PIL
+    Image = ImageDraw = ImageFont = None
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FONT_PATH = r"C:\Windows\Fonts\simhei.ttf"
@@ -57,6 +60,7 @@ GBK_STRINGS = {
     "TXT_BOOT_FP_BAD":   "指纹模块 ZW101 握手失败，指纹开锁暂不可用（请检查 PA2/PA3 接线）",
     "TXT_BOOT_OLED":     "OLED 门状态屏已就绪",
     "TXT_BOOT_UI":       "液晶主界面（方案 C 家庭中控分栏）创建完成",
+    "TXT_BOOT_CLOUD":    "联网模块 ESP8266 串口已就绪（USART3，115200），后台连接 WiFi 与巴法云",
 
     # ---- source names (APP/app_events.c) ----
     "TXT_SRC_KEYPAD":    "键盘密码",
@@ -75,17 +79,17 @@ GBK_STRINGS = {
     "TXT_AUTH_PWD_OK":             "[键盘] 密码正确，正在开门",
     "TXT_AUTH_PWD_WRONG":          "[键盘] 密码错误（已错 %u 次，共允许 %u 次）",
     "TXT_AUTH_PWD_LOCK":           "[键盘] 连续输错 %u 次，键盘已锁定 %u 秒",
-    "TXT_CARD_LEARN_START":        "[刷卡] 学卡模式：请在 15 秒内刷一次 S50 卡（输入 16 可取消）",
+    "TXT_CARD_LEARN_START":        "[刷卡] 学卡模式：请在 15 秒内刷一次 S50 卡（取消请按 4-6 或输入 cancel）",
     "TXT_CARD_LEARN_DUP":          "[刷卡] 这张卡已在白名单中，未重复添加",
-    "TXT_CARD_LEARN_ADDED":        "[刷卡] 录入成功：第 %u 张卡，卡号 %02X %02X %02X %02X（共 %u 张）",
+    "TXT_CARD_LEARN_ADDED":        "[刷卡] 录入成功：第 %u 张卡，卡号 %02X %02X %02X %02X，持卡人：%s（共 %u 张）",
     "TXT_CARD_LEARN_FULL":         "[刷卡] 白名单已满，最多只能保存 %u 张卡",
     "TXT_CARD_LEARN_TIMEOUT":      "[刷卡] 15 秒内没有刷卡，已退出学卡模式",
     "TXT_CARD_LEARN_CANCEL":       "[刷卡] 已取消学卡模式",
-    "TXT_CARD_LEARN_ALREADY":      "[刷卡] 已处于学卡模式，请直接刷卡（输入 16 可取消）",
+    "TXT_CARD_LEARN_ALREADY":      "[刷卡] 已处于学卡模式，请直接刷卡（取消请按 4-6 或输入 cancel）",
     "TXT_CARD_OK":                 "[刷卡] 卡片验证通过（卡号 %02X %02X %02X %02X），正在开门",
     "TXT_CARD_DENY":               "[刷卡] 未授权卡（卡号 %02X %02X %02X %02X），请先在终端菜单中录入",
     "TXT_FP_NOT_READY":            "[指纹] 模块未就绪，请检查 PA2/PA3 接线后重启",
-    "TXT_FP_ENROLL_START":         "[指纹] 开始录入指纹，共需按 5 次手指（输入 16 可取消）",
+    "TXT_FP_ENROLL_START":         "[指纹] 开始录入指纹，共需按 5 次手指（取消请按 4-6 或输入 cancel）",
     "TXT_FP_ENROLL_STAGE":         "[指纹] 请将第 %u 次手指（共 5 次）平稳按在传感器上...",
     "TXT_FP_ENROLL_MERGE":         "[指纹] 正在合成模板，请稍候...",
     "TXT_FP_ENROLL_OK":            "[指纹] 录入成功，已保存为第 %u 号模板",
@@ -101,35 +105,125 @@ GBK_STRINGS = {
     "TXT_ENV_OK":        "[环境] 温湿度传感器 DHT11 已就绪：温度 %d.%d 摄氏度，湿度 %d.%d%%",
     "TXT_ENV_FAIL":      "[环境] 温湿度传感器 DHT11 读取失败（错误码 %d），温湿度暂时显示 --",
 
+    # ---- cloud / bemfa (APP/app_cloud.c, APP/esp8266.c) ----
+    "TXT_CLOUD_OPEN_FP":     "使用指纹解锁开门",
+    "TXT_CLOUD_OPEN_CARD":   "使用S50卡开门",
+    "TXT_CLOUD_OPEN_PWD":    "使用密码开门",
+    "TXT_CLOUD_OPEN_LCD":    "使用触摸屏开门",
+    "TXT_CLOUD_OPEN_TERM":   "使用串口终端开门",
+    "TXT_CLOUD_ADMIN":       "管理员",
+    "TXT_CLOUD_DEFAULT_USER": "家庭成员",
+    "TXT_CLOUD_ENV_FMT":     "温度%d.%d摄氏度，湿度%d.%d%%",
+    "TXT_CLOUD_ENV_INVALID": "温湿度传感器暂未就绪",
+    "TXT_CLOUD_WIFI_OK":     "[联网] WiFi 已连接，正在连接巴法云...",
+    "TXT_CLOUD_MQTT_OK":     "[联网] 巴法云 MQTT 已连接，开门消息与温湿度将自动上报",
+    "TXT_CLOUD_CONN_FAIL":   "[联网] 连接 WiFi 或巴法云失败，5 秒后重试",
+    "TXT_CLOUD_RECONNECT":   "[联网] 连接已断开，正在重新连接...",
+    "TXT_CLOUD_DOOR_SENT":   "[联网] 开门消息已上报巴法云：%s",
+    "TXT_CLOUD_DOOR_FAIL":   "[联网] 开门消息上报失败，将在重连后重试",
+    "TXT_CLOUD_ENV_SENT":    "[联网] 当前温湿度已上报巴法云：%s",
+    "TXT_CLOUD_ENV_FAIL":    "[联网] 温湿度上报失败，将在重连后重试",
+    "TXT_CLOUD_ENV_MANUAL":  "[操作] 已请求立即上报当前温湿度",
+    "TXT_CLOUD_RECONN_REQ":  "[操作] 已请求重新连接 WiFi 与巴法云",
+    "TXT_CLOUD_STATE":       "[联网] WiFi：%s；巴法云 MQTT：%s",
+    "TXT_CLOUD_STAT":        "[联网] 累计上报成功 %lu 次，失败 %lu 次；待发送消息 %u 条",
+    "TXT_CLOUD_LAST":        "[联网] 最近一次开门消息：%s",
+    "TXT_CLOUD_TOPICS":      "[联网] 上报主题：开门 %s，温湿度 %s",
+    "TXT_CLOUD_NONE":        "暂无",
+    "TXT_CLOUD_ON":          "在线",
+    "TXT_CLOUD_OFF":         "离线",
+    "TXT_CLOUD_WIFI_ON":     "已连接",
+    "TXT_CLOUD_WIFI_OFF":    "未连接",
+    "TXT_ST_CLOUD":          "[联网] 巴法云：%s",
+
+    # ---- names (card owner / fingerprint owner) ----
+    "TXT_NAME_PROMPT_CARD":   "请输入持卡人姓名（最多 4 个汉字或 8 个字母，输入 0 跳过）：",
+    "TXT_NAME_PROMPT_FP":     "请输入该指纹的备注姓名（最多 4 个汉字或 8 个字母，输入 0 跳过）：",
+    "TXT_NAME_PROMPT_RENAME": "请输入新的备注姓名（最多 4 个汉字或 8 个字母，输入 0 取消）：",
+    "TXT_NAME_BAD":           "[提示] 姓名无效：最多 4 个汉字（GBK 编码）或 8 个字母/数字，请重新输入（输入 0 跳过/取消）",
+    "TXT_NAME_EMPTY":         "[提示] 姓名不能为空；请输入姓名，或输入 0 跳过/取消",
+    "TXT_NAME_NONE":          "未备注",
+    "TXT_RENAME_CANCEL":      "[提示] 已取消修改备注",
+    "TXT_CARD_RENAME_PROMPT": "请输入要修改备注的卡片序号（1-%u，输入 0 取消）：",
+    "TXT_CARD_RENAME_BAD":    "[卡片] 修改失败：序号无效",
+    "TXT_CARD_RENAME_OK":     "[卡片] 第 %u 张卡片的备注已修改为：%s",
+    "TXT_CARD_NAME_SKIP":     "[卡片] 未填写持卡人姓名，该卡将按『家庭成员』上报",
+    "TXT_FP_RENAME_PAGE_PROMPT": "请输入要修改备注的指纹模板编号（0 起，输入 c 取消）：",
+    "TXT_FP_RENAME_BAD":      "[指纹] 模板编号无效：请输入 0 到 65535 的数字（输入 c 取消）",
+    "TXT_FP_RENAME_OK":       "[指纹] 模板 %u 的备注已保存为：%s",
+    "TXT_FP_NAME_SAVED":      "[指纹] 已备注：模板 %u -> %s",
+    "TXT_FP_NAME_SKIP":       "[指纹] 已跳过姓名备注，该指纹将按『家庭成员』上报",
+    "TXT_FP_NAME_FULL":       "[指纹] 备注已满（最多 8 条），无法保存该指纹姓名；将按『家庭成员』上报",
+    "TXT_FP_NAME_TIMEOUT":    "[指纹] 等待输入姓名超时，已跳过备注（将按『家庭成员』上报）",
+    "TXT_FP_NAMES_HEAD":      "指纹备注列表（共 %u 条，最多 8 条）：",
+    "TXT_FP_NAMES_EMPTY":     "[指纹] 尚未备注任何指纹；录入指纹后会自动提示备注姓名",
+    "TXT_FP_NAMES_ITEM":      "  模板 %u：%s\r\n",
+
     # ---- serial terminal (APP/app_terminal.c) ----
     "TXT_TERM_BANNER":   "============================================================\r\n 智能门锁 · 家庭终端   串口调试终端（固件版本 %s）\r\n============================================================",
-    "TXT_TERM_MENU": (
+    "TXT_MENU_MAIN": (
         "------------------------------------------------------------\r\n"
-        "  智能门锁 · 家庭终端   功能菜单\r\n"
+        "  智能门锁 · 家庭终端   主菜单\r\n"
         "------------------------------------------------------------\r\n"
+        "   1. 门锁控制（状态 / 开门 / 关门）\r\n"
+        "   2. 卡片管理（查看 / 录入 / 备注 / 删除 / 清空）\r\n"
+        "   3. 指纹管理（查看 / 录入 / 备注 / 查询 / 清空）\r\n"
+        "   4. 系统设置（密码 / 时间 / 温湿度 / 版本 / 取消 / 重启）\r\n"
+        "   5. 联网与上报（巴法云状态 / 立即上报温湿度 / 重新连接）\r\n"
+        "   0. 重新显示本菜单\r\n"
+        "------------------------------------------------------------\r\n"
+        "  输入编号后按回车；进入子菜单后输入 0 返回主菜单\r\n"
+    ),
+    "TXT_MENU_LOCK": (
+        "------------ 门锁控制 ------------\r\n"
         "   1. 查看门锁状态\r\n"
         "   2. 开门\r\n"
         "   3. 关门\r\n"
-        "   4. 查看卡片白名单\r\n"
-        "   5. 录入新卡（刷 S50 卡）\r\n"
-        "   6. 删除白名单卡片\r\n"
-        "   7. 清空全部卡片\r\n"
-        "   8. 录入指纹（按 5 次手指）\r\n"
-        "   9. 查询指纹模板数量\r\n"
-        "  10. 清空全部指纹\r\n"
-        "  11. 修改开门密码\r\n"
-        "  12. 查看当前时间\r\n"
-        "  13. 设置时间\r\n"
-        "  14. 查看室内温湿度\r\n"
-        "  15. 查看固件版本\r\n"
-        "  16. 取消学卡 / 取消指纹录入\r\n"
-        "  17. 重启设备\r\n"
-        "   0. 重新显示本菜单\r\n"
-        "------------------------------------------------------------\r\n"
-        "  输入菜单编号后按回车执行\r\n"
+        "   0. 返回主菜单\r\n"
+        "----------------------------------\r\n"
+    ),
+    "TXT_MENU_CARD": (
+        "------------ 卡片管理 ------------\r\n"
+        "   1. 查看卡片列表（含持卡人）\r\n"
+        "   2. 录入新卡（先备注持卡人，再刷 S50 卡）\r\n"
+        "   3. 修改卡片备注\r\n"
+        "   4. 删除白名单卡片\r\n"
+        "   5. 清空全部卡片\r\n"
+        "   0. 返回主菜单\r\n"
+        "----------------------------------\r\n"
+    ),
+    "TXT_MENU_FP": (
+        "------------ 指纹管理 ------------\r\n"
+        "   1. 查看指纹备注列表\r\n"
+        "   2. 录入指纹（按 5 次手指，录入后备注姓名）\r\n"
+        "   3. 修改/添加指纹备注\r\n"
+        "   4. 查询模块内指纹模板数量\r\n"
+        "   5. 清空全部指纹\r\n"
+        "   0. 返回主菜单\r\n"
+        "----------------------------------\r\n"
+    ),
+    "TXT_MENU_SYS": (
+        "------------ 系统设置 ------------\r\n"
+        "   1. 修改开门密码\r\n"
+        "   2. 查看当前时间\r\n"
+        "   3. 设置时间\r\n"
+        "   4. 查看室内温湿度\r\n"
+        "   5. 查看固件版本\r\n"
+        "   6. 取消学卡 / 取消指纹录入\r\n"
+        "   7. 重启设备\r\n"
+        "   0. 返回主菜单\r\n"
+        "----------------------------------\r\n"
+    ),
+    "TXT_MENU_CLOUD": (
+        "------------ 联网与上报 ------------\r\n"
+        "   1. 查看联网状态与上报统计\r\n"
+        "   2. 立即上报一次当前温湿度\r\n"
+        "   3. 重新连接 WiFi 与巴法云\r\n"
+        "   0. 返回主菜单\r\n"
+        "------------------------------------\r\n"
     ),
     "TXT_TERM_PROMPT":   "门锁终端> ",
-    "TXT_INV_INPUT":     "[提示] 无效输入：请输入菜单编号 0 到 17（输入 0 显示菜单）",
+    "TXT_INV_INPUT":     "[提示] 无效输入：请输入菜单中列出的编号（子菜单输入 0 返回主菜单）",
     "TXT_ST_OPEN":       "[门锁] 已开门（来源：%s，还有 %u.%u 秒自动回锁，已运行 %u 秒）",
     "TXT_ST_LOCKED":     "[门锁] 已关门（上次开锁来源：%s，已运行 %u 秒）",
     "TXT_ST_INFO":       "[状态] 白名单 %u/%u 张；指纹录入：%s；存储芯片：%s",
@@ -144,20 +238,20 @@ GBK_STRINGS = {
     "TXT_ST_TIME":       "[时间] %02u:%02u:%02u",
     "TXT_CMD_OPEN_REQ":  "[操作] 已发送开门指令",
     "TXT_CMD_CLOSE_REQ": "[操作] 已发送关门指令",
-    "TXT_CARD_LIST_HEAD": "卡片白名单共 %u 张：",
-    "TXT_CARD_LIST_ITEM": "  第 %u 张：%02X %02X %02X %02X\r\n",
-    "TXT_CARD_EMPTY":    "[卡片] 白名单为空，可通过菜单 5 录入新卡",
+    "TXT_CARD_LIST_HEAD": "卡片白名单共 %u 张（最多 8 张）：",
+    "TXT_CARD_LIST_ITEM": "  第 %u 张：%02X %02X %02X %02X  持卡人：%s\r\n",
+    "TXT_CARD_EMPTY":    "[卡片] 白名单为空，可通过菜单 2-2 录入新卡",
     "TXT_CARD_DEL_PROMPT": "请输入要删除的卡片序号（1-%u，输入 0 取消）：",
     "TXT_CARD_DEL_CANCEL": "[卡片] 已取消删除",
     "TXT_CARD_DEL_OK":   "[卡片] 已删除第 %d 张卡片，白名单剩余 %u 张",
     "TXT_CARD_DEL_BAD":  "[卡片] 删除失败：序号无效或列表为空",
-    "TXT_CARD_CLEAR_OK": "[卡片] 已清空白名单",
+    "TXT_CARD_CLEAR_OK": "[卡片] 已清空白名单及持卡人备注",
     "TXT_FP_COUNT":      "[指纹] 模块内已保存模板 %u 个",
     "TXT_FP_COUNT_FAIL": "[指纹] 读取模板数量失败（错误码 %d）",
-    "TXT_FP_ENROLL_BUSY": "[指纹] 正在录入指纹中，请先完成或输入 16 取消",
-    "TXT_FP_HELPER_BUSY": "[指纹] 正在录入指纹，请先输入 16 取消后再执行该操作",
-    "TXT_FP_DEL_CONFIRM": "[指纹] 该操作将清空模块内全部模板；再输入一次 10 确认，输入其他内容取消",
-    "TXT_FP_DEL_OK":     "[指纹] 已清空全部指纹模板",
+    "TXT_FP_ENROLL_BUSY": "[指纹] 正在录入指纹中，请先完成或按 4-6 取消",
+    "TXT_FP_HELPER_BUSY": "[指纹] 正在录入指纹，请先按 4-6 取消后再执行该操作",
+    "TXT_FP_DEL_CONFIRM": "[指纹] 该操作将清空模块内全部模板及备注；再输入一次 5 确认，输入其他内容取消",
+    "TXT_FP_DEL_OK":     "[指纹] 已清空全部指纹模板及备注",
     "TXT_FP_DEL_FAIL":   "[指纹] 清空指纹失败（错误码 %d）",
     "TXT_FP_DEL_CANCEL": "[指纹] 已取消清空指纹",
     "TXT_PWD_PROMPT":    "请输入新的 6 位数字开门密码（输入 0 取消）：",
@@ -325,6 +419,9 @@ def gen_lvgl_font(size, glyph_chars, chars):
 
 
 def gen_lvgl_font_file(chars):
+    if ImageFont is None:
+        print("PIL not available: skip ui_font_cn.c (glyph set unchanged)")
+        return
     out = []
     out.append("/* Auto-generated by tools/gen_assets.py - do not edit by hand. */")
     out.append('#include "ui_font_cn.h"')
@@ -381,6 +478,9 @@ def gen_lvgl_font_file(chars):
 
 
 def gen_oled_font():
+    if ImageFont is None:
+        print("PIL not available: skip oled_cn.c (glyph set unchanged)")
+        return
     size = 24
     pool = []
     table = []
@@ -430,6 +530,8 @@ def gen_oled_font():
 
 
 def gen_preview(chars):
+    if Image is None:
+        return
     """Small PNG contact sheet for a quick visual check of the glyphs."""
     try:
         sheet = Image.new("RGB", (24 * len(chars), 64), (250, 250, 248))
@@ -501,6 +603,84 @@ def gen_gbk_strings():
         f.write("\n#endif\n")
 
 
+
+def gen_gbk_utf8_table():
+    """GB2312 -> Unicode table (87 x 94 entries) + GBK->UTF-8 converter for
+    cloud payloads. Output is pure ASCII C in APP/gbk_utf8.c/.h."""
+    vals = []
+    for lead in range(0xA1, 0xF8):
+        for trail in range(0xA1, 0xFF):
+            try:
+                u = ord(bytes((lead, trail)).decode("gb2312"))
+            except Exception:
+                u = 0xFFFF
+            vals.append(u)
+    c = []
+    c.append("/* Auto-generated by tools/gen_assets.py - GB2312 -> Unicode table. */")
+    c.append('#include "gbk_utf8.h"')
+    c.append("")
+    c.append("#define GBK_TBL_LEAD0   0xA1u")
+    c.append("#define GBK_TBL_LEADN   87u")
+    c.append("#define GBK_TBL_TRAIL0  0xA1u")
+    c.append("#define GBK_TBL_TRAILN  94u")
+    c.append("")
+    c.append("static const uint16_t s_gb2312_to_unicode[GBK_TBL_LEADN * GBK_TBL_TRAILN] = {")
+    for i in range(0, len(vals), 12):
+        row = ", ".join("0x%04X" % v for v in vals[i:i + 12])
+        c.append("    " + row + ",")
+    c.append("};")
+    c.append("")
+    c.append("/* Convert a GBK/GB2312 byte string to UTF-8. Unmappable bytes become")
+    c.append(" * '?'. Returns the number of bytes written (no terminator). */")
+    c.append("uint16_t gbk_to_utf8(const uint8_t *src, uint16_t src_len, uint8_t *dst, uint16_t dst_max)")
+    c.append("{")
+    c.append("    uint16_t i = 0;")
+    c.append("    uint16_t o = 0;")
+    c.append("    while(i < src_len) {")
+    c.append("        uint8_t b = src[i];")
+    c.append("        uint32_t cp;")
+    c.append("        if(b < 0x80u) {")
+    c.append("            cp = b;")
+    c.append("            i++;")
+    c.append("        } else if(b >= GBK_TBL_LEAD0 && b < (uint8_t)(GBK_TBL_LEAD0 + GBK_TBL_LEADN) &&")
+    c.append("                  (i + 1u) < src_len && src[i + 1u] >= GBK_TBL_TRAIL0 &&")
+    c.append("                  src[i + 1u] < (uint8_t)(GBK_TBL_TRAIL0 + GBK_TBL_TRAILN)) {")
+    c.append("            uint16_t idx = (uint16_t)((uint16_t)(b - GBK_TBL_LEAD0) * GBK_TBL_TRAILN +")
+    c.append("                                      (uint16_t)(src[i + 1u] - GBK_TBL_TRAIL0));")
+    c.append("            uint16_t u = s_gb2312_to_unicode[idx];")
+    c.append("            cp = (u == 0xFFFFu) ? (uint32_t)'?' : (uint32_t)u;")
+    c.append("            i += 2u;")
+    c.append("        } else {")
+    c.append("            cp = (uint32_t)'?';")
+    c.append("            i++;")
+    c.append("        }")
+    c.append("        if(cp < 0x80u) {")
+    c.append("            if((uint16_t)(o + 1u) > dst_max) break;")
+    c.append("            dst[o++] = (uint8_t)cp;")
+    c.append("        } else if(cp < 0x800u) {")
+    c.append("            if((uint16_t)(o + 2u) > dst_max) break;")
+    c.append("            dst[o++] = (uint8_t)(0xC0u | (cp >> 6));")
+    c.append("            dst[o++] = (uint8_t)(0x80u | (cp & 0x3Fu));")
+    c.append("        } else {")
+    c.append("            if((uint16_t)(o + 3u) > dst_max) break;")
+    c.append("            dst[o++] = (uint8_t)(0xE0u | (cp >> 12));")
+    c.append("            dst[o++] = (uint8_t)(0x80u | ((cp >> 6) & 0x3Fu));")
+    c.append("            dst[o++] = (uint8_t)(0x80u | (cp & 0x3Fu));")
+    c.append("        }")
+    c.append("    }")
+    c.append("    return o;")
+    c.append("}")
+    c.append("")
+    with open(os.path.join(ROOT, "APP", "gbk_utf8.c"), "w", encoding="ascii", newline="\n") as f:
+        f.write("\n".join(c))
+    with open(os.path.join(ROOT, "APP", "gbk_utf8.h"), "w", encoding="ascii", newline="\n") as f:
+        f.write("/* Auto-generated by tools/gen_assets.py - do not edit by hand. */\n")
+        f.write("#ifndef __GBK_UTF8_H\n#define __GBK_UTF8_H\n\n")
+        f.write("#include \"stm32f4xx.h\"\n\n")
+        f.write("/* GBK/GB2312 -> UTF-8. Writes at most dst_max bytes (no NUL). */\n")
+        f.write("uint16_t gbk_to_utf8(const uint8_t *src, uint16_t src_len, uint8_t *dst, uint16_t dst_max);\n\n")
+        f.write("#endif\n")
+
 def main():
     chars = gen_strings()
     all_chars = list(chars)
@@ -510,6 +690,7 @@ def main():
     gen_lvgl_font_file(all_chars)
     gen_oled_font()
     gen_gbk_strings()
+    gen_gbk_utf8_table()
     gen_preview(all_chars)
     print("glyph count:", len(all_chars), "".join(all_chars), "| gbk strings:", len(GBK_STRINGS))
 

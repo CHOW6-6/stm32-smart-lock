@@ -340,7 +340,7 @@
               <MiscControls></MiscControls>
               <Define>STM32F40_41xxx,USE_STDPERIPH_DRIVER</Define>
               <Undefine></Undefine>
-              <IncludePath>..\CORE;..\SYSTEM\delay;..\SYSTEM\sys;..\SYSTEM\usart;..\USER;..\BSP;..\APP;..\HARDWARE\LED;..\HARDWARE\LCD;..\HARDWARE\KEY;..\HARDWARE\IIC;..\HARDWARE\24CXX;..\FWLIB\inc;..\HARDWARE\TOUCH;..\HARDWARE\SERVO;..\HARDWARE\KEYPAD;..\HARDWARE\MFRC522;..\HARDWARE\OLED;..\HARDWARE\BEEP;..\HARDWARE\ZW101;..\HARDWARE\DHT11;..\FONT;..\IMAGE;..\LVGL;..\LVGL\src;..\FreeRTOS\include</IncludePath>
+              <IncludePath>..\CORE;..\SYSTEM\delay;..\SYSTEM\sys;..\SYSTEM\usart;..\USER;..\BSP;..\APP;..\HARDWARE\LED;..\HARDWARE\LCD;..\HARDWARE\KEY;..\HARDWARE\IIC;..\HARDWARE\24CXX;..\FWLIB\inc;..\HARDWARE\TOUCH;..\HARDWARE\SERVO;..\HARDWARE\KEYPAD;..\HARDWARE\MFRC522;..\HARDWARE\OLED;..\HARDWARE\BEEP;..\HARDWARE\ZW101;..\HARDWARE\DHT11;..\HARDWARE\ESP8266;..\FONT;..\IMAGE;..\LVGL;..\LVGL\src;..\FreeRTOS\include</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -1269,6 +1269,11 @@
               <FileType>1</FileType>
               <FilePath>..\HARDWARE\BEEP\beep.c</FilePath>
             </File>
+            <File>
+              <FileName>esp8266.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\HARDWARE\ESP8266\esp8266.c</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>
@@ -1323,6 +1328,16 @@
               <FileName>app_log.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\APP\app_log.c</FilePath>
+            </File>
+            <File>
+              <FileName>app_cloud.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\APP\app_cloud.c</FilePath>
+            </File>
+            <File>
+              <FileName>gbk_utf8.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\APP\gbk_utf8.c</FilePath>
             </File>
           </Files>
         </Group>

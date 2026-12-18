@@ -10,4 +10,10 @@
 void terminal_init(void);
 void terminal_task(uint32_t now_ms);
 
+/* Ask the terminal task to re-show the current menu once an operation has
+ * finished (door open/close, card/fingerprint/password result, ...).
+ * Safe to call from any task context; the terminal debounces the request so
+ * the burst of log lines produced by one action lands above the menu. */
+void terminal_menu_refresh(void);
+
 #endif

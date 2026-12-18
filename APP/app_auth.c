@@ -11,6 +11,7 @@
 #include "app_oled.h"
 #include "ui_strings.h"
 #include "app_strings_gbk.h"
+#include "app_terminal.h"
 #include <stdio.h>
 #include <string.h>
 #include "FreeRTOS.h"
@@ -36,11 +37,13 @@ static uint32_t s_last_rfid_poll = 0;
 static uint32_t s_rfid_ignore_until = 0;
 static uint8_t  s_card_learn = 0;
 static uint32_t s_card_learn_start = 0;
+static uint8_t  s_card_learn_name[APP_NAME_LEN];
 
 static uint8_t  s_fp_ready = 0;
 static uint8_t  s_fp_enroll = 0;
 static uint8_t  s_fp_stage_done = 0xFF;
 static uint32_t s_fp_cooldown_until = 0;
+static uint16_t s_fp_name_pending = 0;   /* page id + 1, 0 = none */
 
 /* The hint buffer is written here (AUTH task) and copied out by the OLED task
  * through app_auth_get_oled_hint(); both sides use a short critical section
@@ -98,6 +101,7 @@ static void pwd_check(uint32_t now_ms)
         } else {
             set_hint("PWD ERR", now_ms);
         }
+        terminal_menu_refresh();
     }
 }
 
@@ -135,7 +139,7 @@ static void card_learn_finish(const char *msg)
 {
     s_card_learn = 0;
     set_hint(msg, bsp_tick_ms());
-    printf(TXT_TERM_PROMPT);
+    terminal_menu_refresh();
 }
 
 static void handle_card(const u8 uid[4], uint32_t now_ms)
@@ -145,10 +149,15 @@ static void handle_card(const u8 uid[4], uint32_t now_ms)
         if(app_store_card_exists(uid)) {
             printf(TXT_CARD_LEARN_DUP "\r\n");
             card_learn_finish("CARD DUP");
-        } else if(app_store_card_add(uid)) {
+        } else if(app_store_card_add_named(uid, s_card_learn_name)) {
+            char nb[APP_NAME_LEN + 1u];
+
+            memcpy(nb, s_card_learn_name, APP_NAME_LEN);
+            nb[APP_NAME_LEN] = '\0';
             printf(TXT_CARD_LEARN_ADDED "\r\n",
                    (unsigned)app_store_card_count(),
                    uid[0], uid[1], uid[2], uid[3],
+                   (nb[0] != '\0') ? nb : TXT_NAME_NONE,
                    (unsigned)app_store_card_count());
             card_learn_finish("CARD ADDED");
         } else {
@@ -159,10 +168,12 @@ static void handle_card(const u8 uid[4], uint32_t now_ms)
     }
 
     if(app_store_card_exists(uid)) {
+        uint8_t idx = app_store_card_index(uid);
+
         beep_once((uint16_t)BEEP_SWIPE_MS);   /* recognised card: one short beep */
         printf(TXT_CARD_OK "\r\n", uid[0], uid[1], uid[2], uid[3]);
         set_hint("CARD OK", now_ms);
-        app_event_post(EVT_UNLOCK_REQ, SRC_RFID);
+        app_event_post_id(EVT_UNLOCK_REQ, SRC_RFID, (uint16_t)idx);
     } else {
         uint32_t now_after;
 
@@ -174,6 +185,7 @@ static void handle_card(const u8 uid[4], uint32_t now_ms)
         app_oled_show_alert(UI_STR_ERR_RECOG, now_after, (uint16_t)OLED_ALERT_MS);
         printf(TXT_CARD_DENY "\r\n", uid[0], uid[1], uid[2], uid[3]);
         set_hint("CARD DENY", now_after);
+        terminal_menu_refresh();
     }
 }
 
@@ -216,7 +228,7 @@ static void fp_task(uint32_t now_ms)
             /* driver state machine was reset externally (e.g. blocking helper) */
             s_fp_enroll = 0;
             printf(TXT_FP_ENROLL_ABORT "\r\n");
-            printf(TXT_TERM_PROMPT);
+            terminal_menu_refresh();
             return;
         }
         if(stage != s_fp_stage_done) {
@@ -229,18 +241,25 @@ static void fp_task(uint32_t now_ms)
             }
         }
         if(r == ZW_OK) {
-            printf(TXT_FP_ENROLL_OK "\r\n", (unsigned)zw101_last_page_id());
+            uint16_t page = zw101_last_page_id();
+
+            printf(TXT_FP_ENROLL_OK "\r\n", (unsigned)page);
             s_fp_enroll = 0;
             taskENTER_CRITICAL();
             s_hint[0] = '\0';
+            /* page + 1 (0 = none); the terminal task will prompt for the
+             * owner name as soon as it sees this pending page id */
+            s_fp_name_pending = (page < 0xFFFEu) ? (uint16_t)(page + 1u) : 0u;
             taskEXIT_CRITICAL();
             set_hint("FP ADDED", now_ms);
-            printf(TXT_TERM_PROMPT);
+            if(s_fp_name_pending == 0u) {
+                terminal_menu_refresh();
+            }
         } else if(r == ZW_TIMEOUT || r == ZW_ERROR || r == ZW_FAIL) {
             printf(TXT_FP_ENROLL_FAIL "\r\n", (int)r);
             s_fp_enroll = 0;
             set_hint("FP ERROR", now_ms);
-            printf(TXT_TERM_PROMPT);
+            terminal_menu_refresh();
         }
         return;
     }
@@ -256,7 +275,7 @@ static void fp_task(uint32_t now_ms)
                (unsigned)zw101_last_page_id(), (unsigned)zw101_last_score());
         set_hint("FP OK", now_ms);
         s_fp_cooldown_until = now_ms + FP_COOLDOWN_MS;
-        app_event_post(EVT_UNLOCK_REQ, SRC_FP);
+        app_event_post_id(EVT_UNLOCK_REQ, SRC_FP, (uint16_t)zw101_last_page_id());
         break;
     case ZW_FAIL:
         /* unknown finger (Search 0x09 not found, or GenChar refused): the
@@ -268,14 +287,17 @@ static void fp_task(uint32_t now_ms)
         set_hint("FP FAIL", now_ms);
         app_oled_show_alert(UI_STR_ERR_RECOG, now_ms, (uint16_t)OLED_ALERT_MS);
         s_fp_cooldown_until = now_ms + FP_ERR_COOLDOWN_MS;
+        terminal_menu_refresh();
         break;
     case ZW_TIMEOUT:
         printf(TXT_FP_TIMEOUT "\r\n");
         s_fp_cooldown_until = now_ms + FP_ERR_COOLDOWN_MS;
+        terminal_menu_refresh();
         break;
     case ZW_ERROR:
         printf(TXT_FP_ERROR "\r\n");
         s_fp_cooldown_until = now_ms + FP_ERR_COOLDOWN_MS;
+        terminal_menu_refresh();
         break;
     default:
         /* ZW_IDLE / ZW_BUSY / ZW_NOFINGER: normal while waiting for a finger */
@@ -296,9 +318,11 @@ void app_auth_init(void)
     s_last_rfid_poll = bsp_tick_ms();
     s_rfid_ignore_until = 0;
     s_card_learn = 0;
+    memset(s_card_learn_name, 0, sizeof(s_card_learn_name));
     s_fp_enroll = 0;
     s_fp_stage_done = 0xFF;
     s_fp_cooldown_until = 0;
+    s_fp_name_pending = 0;
     for(i = 0; i < APP_PWD_LEN; i++) {
         s_pwd_buf[i] = 0;
     }
@@ -318,7 +342,7 @@ void app_auth_task(uint32_t now_ms)
     if(s_card_learn && (uint32_t)(now_ms - s_card_learn_start) >= CARD_LEARN_TIMEOUT_MS) {
         printf(TXT_CARD_LEARN_TIMEOUT "\r\n");
         s_card_learn = 0;
-        printf(TXT_TERM_PROMPT);
+        terminal_menu_refresh();
     }
 }
 
@@ -343,8 +367,13 @@ void app_auth_get_oled_hint(char out[17], uint32_t now_ms)
     taskEXIT_CRITICAL();
 }
 
-void app_auth_card_learn_begin(void)
+void app_auth_card_learn_begin(const uint8_t name[APP_NAME_LEN])
 {
+    if(name != NULL) {
+        memcpy(s_card_learn_name, name, APP_NAME_LEN);
+    } else {
+        memset(s_card_learn_name, 0, APP_NAME_LEN);
+    }
     s_card_learn = 1;
     s_card_learn_start = bsp_tick_ms();
     printf(TXT_CARD_LEARN_START "\r\n");
@@ -393,6 +422,22 @@ void app_auth_fp_enroll_cancel(void)
 uint8_t app_auth_fp_enroll_active(void)
 {
     return s_fp_enroll;
+}
+
+uint8_t app_auth_fp_take_name_pending(uint16_t *page_id)
+{
+    uint8_t ok = 0;
+
+    taskENTER_CRITICAL();
+    if(s_fp_name_pending != 0u) {
+        if(page_id != NULL) {
+            *page_id = (uint16_t)(s_fp_name_pending - 1u);
+        }
+        s_fp_name_pending = 0u;
+        ok = 1;
+    }
+    taskEXIT_CRITICAL();
+    return ok;
 }
 
 uint8_t app_auth_pwd_len(void)
