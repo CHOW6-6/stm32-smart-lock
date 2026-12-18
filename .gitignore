@@ -1,0 +1,40 @@
+# Keil MDK build output
+OBJ/
+*.o
+*.d
+*.crf
+*.axf
+*.hex
+*.lst
+*.map
+*.lnp
+*.sct
+*.dep
+*.htm
+*.plg
+*.rpt
+*.tmp
+*.__i
+*.iex
+*.tra
+*.build_log.htm
+
+# Keil per-user / backup files
+*.uvguix.*
+*.bak
+*.bak_*
+*.scvd.bak
+
+# Logs and debugger output
+*.log
+JLinkLog.txt
+
+# Python
+__pycache__/
+*.pyc
+
+# Editor / OS junk
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,13 @@
+# Embedded Keil project: mixed GBK / UTF-8 sources and CRLF / LF files.
+# Disable EOL conversion so every file is stored and checked out byte-exact.
+* -text
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.ttf binary
+*.hex binary
+*.bin binary
+*.pdf binary
